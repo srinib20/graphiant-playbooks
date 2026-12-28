@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -161,3 +163,32 @@ def test_enterprise_name_lookup_failure_keeps_session() -> None:
     client.api.v1_auth_user_get.return_value = SimpleNamespace(enterprise_id=42)
     client.api.v1_enterprises_get.side_effect = ApiException(status=403, reason="Forbidden")
     assert client.get_enterprise_info() == {"enterprise_id": 42, "company_name": None}
+
+
+# ---- redirects ----
+
+
+def test_api_key_is_not_sent_to_another_host_on_redirect() -> None:
+    seen = {}
+
+    class Portal(BaseHTTPRequestHandler):
+        """Redirect 127.0.0.1 to localhost: the same server, but a different host to urllib3."""
+
+        def do_GET(self) -> None:  # pylint: disable=invalid-name
+            host = self.headers["Host"].split(":")[0]
+            seen[host] = self.headers.get("X-API-Key")
+            self.send_response(307 if host == "127.0.0.1" else 200)
+            self.send_header("Location", f"http://localhost:{self.server.server_port}/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = HTTPServer(("127.0.0.1", 0), Portal)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = GraphiantPortalClient(base_url=f"http://127.0.0.1:{server.server_port}")
+        client._use_api_key(GOOD_KEY)  # pylint: disable=protected-access
+        client.api.v1_edges_summary_get_without_preload_content(authorization="")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == {"127.0.0.1": GOOD_KEY, "localhost": None}

@@ -44,6 +44,7 @@ def _gcsdk_exception_types() -> Tuple[
 
 try:
     import graphiant_sdk
+    from urllib3.util.retry import Retry
 
     HAS_GRAPHIANT_SDK = True
 except ImportError:
@@ -119,6 +120,11 @@ class GraphiantPortalClient:
         if not HAS_GRAPHIANT_SDK:
             raise ImportError("graphiant-sdk is required for this module. Install it with: pip install graphiant-sdk")
         self.config = graphiant_sdk.Configuration(host=base_url, username=username, password=password)
+        # On a redirect to another host, urllib3 drops Authorization but not X-API-Key: drop both.
+        # 3 is urllib3's default number of retries.
+        self.config.retries = Retry(
+            3, remove_headers_on_redirect=Retry.DEFAULT_REMOVE_HEADERS_ON_REDIRECT | {"X-API-Key"}
+        )
         self.api_client = graphiant_sdk.ApiClient(self.config)
         self.api = graphiant_sdk.DefaultApi(self.api_client)
         self.bearer_token = None
