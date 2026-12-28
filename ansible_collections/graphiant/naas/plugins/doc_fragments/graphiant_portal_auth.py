@@ -27,7 +27,8 @@ options:
       - When a bearer token is present (module argument or environment), it takes precedence over
         O(api_key), O(username) and O(password).
       - If the token is missing, invalid or expired, the module tries O(api_key), then O(username)
-        and O(password), using whichever are supplied.
+        and O(password), using whichever are supplied. Any other failure, such as an outage, stops
+        the module instead.
     type: str
     required: false
   api_key:

@@ -156,8 +156,16 @@ class GraphiantPortalClient:
             headers["X-API-Key"] = api_key
 
     def _session_established(self, credential):
-        """Validate the current credential by loading enterprise info; log the outcome."""
-        self.enterprise_info = self.get_enterprise_info()
+        """
+        Validate the current credential by loading enterprise info; log the outcome.
+
+        Returns False if the API rejected the credential. Raises APIError if it could not be
+        checked, because the next credential may belong to another enterprise.
+        """
+        try:
+            self.enterprise_info = self.get_enterprise_info()
+        except APIError as err:
+            raise APIError(f"Could not check the {credential}, so no other credential was tried: {err}") from err
         if self._enterprise_session_ok(self.enterprise_info):
             LOG.info("Graphiant portal session established using %s", credential)
             LOG.info("GraphiantPortalClient Enterprise info: %s", self.enterprise_info)
@@ -178,6 +186,7 @@ class GraphiantPortalClient:
         3. username/password login
 
         A credential that is rejected (invalid, expired or revoked) falls back to the next one.
+        Any other failure, such as an outage, raises APIError.
         """
         # Credentials the API rejected: (short name, name with its sources) for error messages.
         rejected = []
@@ -260,8 +269,11 @@ class GraphiantPortalClient:
         LOG.debug("GraphiantPortalClient Bearer token retrieved successfully")
         LOG.info("Graphiant Portal Bearer token retrieved successfully !!! ")
         self.bearer_token = f"Bearer {v1_auth_login_post_response.token}"
-        # Get and log enterprise information
-        self.enterprise_info = self.get_enterprise_info()
+        # Get and log enterprise information (best effort: the login already succeeded)
+        try:
+            self.enterprise_info = self.get_enterprise_info()
+        except APIError as err:
+            LOG.warning("Could not load enterprise info after login: %s", err)
         LOG.info("GraphiantPortalClient Enterprise info: %s", self.enterprise_info)
 
     def get_enterprise_info(self):
@@ -269,7 +281,10 @@ class GraphiantPortalClient:
         Get enterprise information for the authenticated user.
 
         Returns:
-            dict: Enterprise information including name and ID, or None if failed
+            dict: Enterprise information including name and ID, or None if the credential was rejected
+
+        Raises:
+            APIError: If the lookup failed for another reason (outage, rate limit, network error)
         """
         try:
             # First get the current user's enterprise ID
@@ -306,7 +321,7 @@ class GraphiantPortalClient:
                             return None
                     except Exception as raw_error:
                         LOG.error("get_enterprise_info: Failed to get raw response: %s", raw_error)
-                        return None
+                        raise
                 else:
                     # Re-raise if it's not a validation error we can handle
                     raise
@@ -320,10 +335,10 @@ class GraphiantPortalClient:
             # company name (e.g. an API key whose groups cannot read /v1/enterprises).
             try:
                 enterprises_response = self.api.v1_enterprises_get(authorization=self.bearer_token)
-            except ApiException as e:
+            except Exception as e:
                 LOG.warning(
                     "get_enterprise_info: could not read enterprise name (%s); continuing with ID %s",
-                    _api_error_title(e),
+                    type(e).__name__,
                     current_enterprise_id,
                 )
                 return {"enterprise_id": current_enterprise_id, "company_name": None}
@@ -344,10 +359,12 @@ class GraphiantPortalClient:
         except ApiException as e:
             api_url = f"{self.api.api_client.configuration.host}/v1/auth/user"
             self._log_api_error(method_name="get_enterprise_info", api_url=api_url, exception=e)
-            return None
+            if isinstance(e, (UnauthorizedException, ForbiddenException)):
+                return None
+            raise APIError(_api_error_title(e)) from e
         except Exception as e:
             LOG.error("get_enterprise_info: Unexpected error: %s", e)
-            return None
+            raise APIError(f"{type(e).__name__}: {e}") from e
 
     def _log_api_error(
         self,

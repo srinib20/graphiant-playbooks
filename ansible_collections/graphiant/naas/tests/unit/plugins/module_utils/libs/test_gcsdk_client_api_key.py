@@ -14,7 +14,10 @@ import pytest
 from ansible_collections.graphiant.naas.plugins.module_utils.libs.gcsdk_client import (
     APIError,
     ApiException,
+    ForbiddenException,
     GraphiantPortalClient,
+    ServiceException,
+    UnauthorizedException,
 )
 
 GOOD_TOKEN = "good-token"
@@ -192,3 +195,50 @@ def test_api_key_is_not_sent_to_another_host_on_redirect() -> None:
         server.shutdown()
         server.server_close()
     assert seen == {"127.0.0.1": GOOD_KEY, "localhost": None}
+
+
+# ---- only a rejected credential falls back; an outage does not ----
+
+
+def _enterprise_info_when_api_raises(error):
+    with patch.object(GraphiantPortalClient, "__init__", return_value=None):
+        client = GraphiantPortalClient()
+    client.api = MagicMock()
+    client.api.v1_auth_user_get.side_effect = error
+    client.bearer_token = "Bearer t"
+    return client.get_enterprise_info()
+
+
+@pytest.mark.parametrize("error", [UnauthorizedException(status=401), ForbiddenException(status=403)])
+def test_enterprise_info_is_none_when_credential_rejected(error) -> None:
+    assert _enterprise_info_when_api_raises(error) is None
+
+
+@pytest.mark.parametrize(
+    "error", [ServiceException(status=503), ApiException(status=429), ConnectionError("connection reset")]
+)
+def test_enterprise_info_raises_on_other_failures(error) -> None:
+    with pytest.raises(APIError):
+        _enterprise_info_when_api_raises(error)
+
+
+@pytest.mark.parametrize("creds", [{"access_token": GOOD_TOKEN, "api_key": GOOD_KEY}, {"api_key": GOOD_KEY}])
+def test_outage_does_not_try_the_next_credential(creds) -> None:
+    client = _make_client(username="u", password="p", **creds)
+    client.get_enterprise_info = MagicMock(side_effect=APIError("503 Service Unavailable"))
+    with pytest.raises(APIError, match="no other credential was tried: 503"):
+        client.set_bearer_token()
+    client.get_enterprise_info.assert_called_once()
+    client._login_with_password.assert_not_called()  # pylint: disable=protected-access
+
+
+def test_password_login_survives_enterprise_info_failure() -> None:
+    with patch.object(GraphiantPortalClient, "__init__", return_value=None):
+        client = GraphiantPortalClient()
+    client.config = SimpleNamespace(username="u", password="p", host="https://h")
+    client.api = MagicMock()
+    client.api.v1_auth_login_post.return_value = SimpleNamespace(token="from-login")
+    client.enterprise_info = None
+    client.get_enterprise_info = MagicMock(side_effect=APIError("503 Service Unavailable"))
+    client._login_with_password()  # pylint: disable=protected-access
+    assert client.bearer_token == "Bearer from-login"
