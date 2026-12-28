@@ -67,7 +67,13 @@ def _resolved_credential(module_params: Dict[str, Any], option: str, env_var: st
 
 
 def _resolved_access_token(module_params: Dict[str, Any]):
-    """Prefer module access_token, then GRAPHIANT_ACCESS_TOKEN from the environment."""
+    """
+    Prefer module access_token, then GRAPHIANT_ACCESS_TOKEN from the environment.
+
+    The environment token is ignored when the task sets api_key without access_token.
+    """
+    if module_params.get("api_key") and not module_params.get("access_token"):
+        return None
     return _resolved_credential(module_params, "access_token", "GRAPHIANT_ACCESS_TOKEN")
 
 

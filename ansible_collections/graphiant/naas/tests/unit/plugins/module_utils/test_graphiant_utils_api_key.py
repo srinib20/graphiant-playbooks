@@ -62,3 +62,19 @@ def test_get_graphiant_connection_passes_all_credentials() -> None:
 def test_get_graphiant_connection_error_mentions_api_key() -> None:
     with pytest.raises(ValueError, match="GRAPHIANT_API_KEY"):
         graphiant_utils.get_graphiant_connection({"host": "https://api.example.com"})
+
+
+@pytest.mark.parametrize(
+    "params, expected_token",
+    [
+        ({"api_key": "key"}, None),
+        ({"api_key": "key", "access_token": "task-token"}, "task-token"),
+        ({"api_key": ""}, "env-token"),
+        ({}, "env-token"),
+    ],
+)
+def test_task_api_key_overrides_env_access_token(monkeypatch, params, expected_token) -> None:
+    monkeypatch.setenv("GRAPHIANT_ACCESS_TOKEN", "env-token")
+    monkeypatch.setenv("GRAPHIANT_API_KEY", "env-key")
+    conn = graphiant_utils.get_graphiant_connection({"host": "https://api.example.com", **params})
+    assert conn.access_token == expected_token

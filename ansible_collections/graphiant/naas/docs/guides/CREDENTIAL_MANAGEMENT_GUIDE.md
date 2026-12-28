@@ -55,7 +55,7 @@ export GRAPHIANT_PASSWORD="mypass"
 export GRAPHIANT_API_KEY="gr-api.…"
 ```
 
-**Order:** the collection tries the access token, then the API key, then username and password, using whichever are supplied. A credential the API rejects (invalid, expired, or revoked) falls back to the next one, so a stale `GRAPHIANT_ACCESS_TOKEN` in your shell doesn't block an API key or password login. Any other failure, such as an outage, stops the task.
+**Order:** the collection tries the access token, then the API key, then username and password, using whichever are supplied. A credential the API rejects (invalid, expired, or revoked) falls back to the next one, so a stale `GRAPHIANT_ACCESS_TOKEN` in your shell doesn't block an API key or password login. Any other failure, such as an outage, stops the task. If a task sets `api_key` but not `access_token`, `GRAPHIANT_ACCESS_TOKEN` is ignored.
 
 ```yaml
 vars:

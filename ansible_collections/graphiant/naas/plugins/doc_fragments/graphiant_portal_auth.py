@@ -37,6 +37,7 @@ options:
         short-lived bearer token. Create and revoke keys in the Graphiant portal.
       - If not passed as a module argument, the collection reads C(GRAPHIANT_API_KEY).
       - Used when no O(access_token) is available, or when the access token is rejected.
+      - If the task sets this option but not O(access_token), C(GRAPHIANT_ACCESS_TOKEN) is ignored.
       - If the API key is rejected, the module authenticates with O(username) and O(password)
         when both are supplied.
     type: str
