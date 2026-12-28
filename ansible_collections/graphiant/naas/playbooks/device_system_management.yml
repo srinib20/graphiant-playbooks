@@ -58,7 +58,8 @@
       host: "{{ graphiant_host | default(lookup('env', 'GRAPHIANT_HOST')) }}"
       username: "{{ graphiant_username | default(lookup('env', 'GRAPHIANT_USERNAME')) }}"
       password: "{{ graphiant_password | default(lookup('env', 'GRAPHIANT_PASSWORD')) }}"
-      access_token: "{{ graphiant_access_token | default(lookup('env', 'GRAPHIANT_ACCESS_TOKEN')) }}"
+      access_token: "{{ graphiant_access_token | default(omit) }}"
+      api_key: "{{ graphiant_api_key | default(omit) }}"
 
   tasks:
     - name: Display operation info
